@@ -182,7 +182,7 @@ test("model failures: asks again, then ends politely; cut-off tool calls never r
 test("switches to Hindi", async () => {
   const { id } = await inbound();
   script = [{ tool: ["set_language", { language: "hi-IN" }] }, { text: "जी, बताइए।" }];
-  assert.match(await phoneRoute("turn", id, { Speech: "hindi mein baat karo" }), /language="hi-IN".*Polly\.Aditi.*जी, बताइए/);
+  assert.match(await phoneRoute("turn", id, { Speech: "hindi mein baat karo" }), /Polly\.Aditi" language="hi-IN">जी, बताइए.*<GetInput [^>]*language="hi-IN"/);
 });
 
 test("scheduled call: placed once, answered, reported", async () => {
