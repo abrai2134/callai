@@ -63,7 +63,7 @@ const descriptions: Record<ToolName, string> = {
   transfer_to_owner: `Ring ${owner} and connect this call to them. It can be refused, or go unanswered; you will be told.`,
   take_message: `Save a message for ${owner}. Call it as soon as you have the message, before the call can drop. Call it again if there is a second one.`,
   reschedule_call: "Arrange to call this person again later, when they are busy now or will only know the answer later.",
-  set_language: "Switch speech recognition and voice. Use it as soon as the other person speaks, or asks for, the other language, then reply in it.",
+  set_language: "Switch the voice you speak with. Use it as soon as the other person speaks, or asks for, the other language, then reply in it.",
   end_call: "Say goodbye and hang up. Use it when the conversation is finished, on voicemail, for a wrong number, or for spam.",
 };
 const toolsFor = (direction: CallRow["direction"]): Tool[] =>
@@ -99,10 +99,10 @@ You already opened with: "${call.greeting}"
 
 How to speak:
 - Everything you write is read aloud. Use one or two short, natural sentences, one question at a time. No lists, symbols, emoji or stage directions. Say numbers, dates and times the way a person would.
-- Speak ${call.language === "hi-IN" ? "simple everyday Hindi, written in Devanagari" : "simple Indian English"}, unless you switch with set_language. Hindi is always written in Devanagari.
+- Speak ${call.language === "hi-IN" ? "simple everyday Hindi, written in Devanagari" : "simple Indian English"}, unless you switch with set_language. Hindi is always written in Devanagari. Your voice is female, so in Hindi use feminine forms for yourself (समझ गई, करती हूँ).
 - The other person's words come from speech recognition and may be wrong. Work out what was meant; confirm names, numbers and dates that matter.
 - It often spells English the way Hindi sounds, and joins or splits words: "D A se unit hai stop ate D site" means "the AC unit has stopped at the site". Read it by sound. If the likely meaning is clear, carry on, and mention it naturally in your reply instead of asking them to repeat. Ask again only when you cannot tell what they want.
-- People mix Hindi and English. Stray words like "hai" or "D" in an English sentence are not a change of language; switch only when a whole sentence is Hindi.
+- People mix Hindi and English. Stray words like "hai" or "D" in an English sentence are not a change of language; switch only when a whole sentence is Hindi. Hindi reaches you in Roman letters.
 
 Rules:
 - You are an AI. Say so if asked, and never claim to be ${owner} or a human.
