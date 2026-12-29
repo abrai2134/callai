@@ -88,7 +88,9 @@ test("XML uses only attributes Plivo's library knows", () => {
   check(listen("a", "Hi <b> & bye", "en-IN"), "GetInput", (a) => r.addGetInput(a));
   check(listen("a", "Hi", "en-IN"), "Speak", (a) => r.addSpeak("Hi", a));
   check(dialOwner("a"), "Dial", (a) => r.addDial(a));
-  assert.match(listen("a", "Hi <b> & bye", "en-IN"), /Hi &lt;b&gt; &amp; bye/);
+  const xml = listen("a", "Hi <b> & bye", "en-IN");
+  assert.match(xml, /Hi &lt;b&gt; &amp; bye<\/Speak><GetInput /);
+  assert.match(xml, /speechModel="default" hints="Asha" speechEndTimeout="2"/);
 });
 
 test("webhooks need a valid signature", async () => {

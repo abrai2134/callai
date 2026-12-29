@@ -1,5 +1,6 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { config, type Language } from "./config.ts";
+import { all } from "./db.ts";
 
 const esc = (s: string) =>
   s.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -11,10 +12,22 @@ export const speak = (text: string, lang: Language) =>
 export const redirect = (path: string) => `<Redirect method="POST">${esc(url(path))}</Redirect>`;
 export const hangup = (reason?: "rejected" | "busy") => (reason ? `<Hangup reason="${reason}"/>` : "<Hangup/>");
 
-/** Speak, then listen. Speaking over the prompt interrupts it. Silence falls through to the redirect. */
-export const listen = (callId: string, text: string, lang: Language) =>
-  `<GetInput action="${esc(url(`/plivo/turn/${callId}`))}" method="POST" inputType="speech" language="${lang}" speechEndTimeout="auto" executionTimeout="20" redirect="true">${speak(text, lang)}</GetInput>` +
-  redirect(`/plivo/silence/${callId}`);
+/** Names the recogniser would otherwise mishear. */
+const hints = () =>
+  [config.ownerName, ...all<{ name: string }>("SELECT name FROM contacts ORDER BY id LIMIT 50").map((c) => c.name)]
+    .map((n) => n.replace(/[^\p{L}\p{M}\p{N} ]+/gu, " ").trim()).filter(Boolean).join(",");
+
+/**
+ * Speak, then listen; silence falls through to the redirect. When interruptible, the prompt goes inside
+ * GetInput and speaking over it stops it. Otherwise listening starts only once the prompt has finished.
+ */
+export function listen(callId: string, text: string, lang: Language): string {
+  const { model, endSeconds, interruptible } = config.speech;
+  const prompt = speak(text, lang);
+  return (interruptible ? "" : prompt) +
+    `<GetInput action="${esc(url(`/plivo/turn/${callId}`))}" method="POST" inputType="speech" language="${lang}" speechModel="${esc(model)}" hints="${esc(hints())}" speechEndTimeout="${endSeconds}" executionTimeout="20" redirect="true">${interruptible ? prompt : ""}</GetInput>` +
+    redirect(`/plivo/silence/${callId}`);
+}
 
 /**
  * The owner must press 1 to accept. That stops their voicemail from swallowing the caller,

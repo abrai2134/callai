@@ -28,6 +28,12 @@ export const config = {
   plivo: { id: str("PLIVO_AUTH_ID"), token: str("PLIVO_AUTH_TOKEN"), number: phone("PLIVO_NUMBER") },
   language: (str("DEFAULT_LANGUAGE", "en-IN") === "hi-IN" ? "hi-IN" : "en-IN") as Language,
   voices: { "en-IN": str("VOICE_EN", "Polly.Raveena"), "hi-IN": str("VOICE_HI", "Polly.Aditi") } as Record<Language, string>,
+  /** How Plivo listens. See .env.example. */
+  speech: {
+    model: str("SPEECH_MODEL", "default"),
+    endSeconds: str("SPEECH_END_SECONDS", "2") === "auto" ? "auto" : String(int("SPEECH_END_SECONDS", 2, 2, 10)),
+    interruptible: str("INTERRUPTIBLE", "no") === "yes",
+  },
   callFrom: int("CALL_FROM_HOUR", 9, 0, 23),
   callUntil: int("CALL_UNTIL_HOUR", 21, 1, 24),
   maxAttempts: int("MAX_ATTEMPTS", 3, 1, 10),
