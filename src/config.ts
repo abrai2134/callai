@@ -23,7 +23,7 @@ export const config = {
   timezone: str("TIMEZONE", "Asia/Kolkata"),
   password: str("DASHBOARD_PASSWORD"),
   port: int("PORT", 3000, 1, 65535),
-  publicUrl: str("PUBLIC_URL", "http://localhost:3000").replace(/\/+$/, ""),
+  publicUrl: str("PUBLIC_URL", str("RENDER_EXTERNAL_URL", "http://localhost:3000")).replace(/\/+$/, ""),
   model: str("CLAUDE_MODEL", "claude-opus-5-6"),
   plivo: { id: str("PLIVO_AUTH_ID"), token: str("PLIVO_AUTH_TOKEN"), number: phone("PLIVO_NUMBER") },
   language: (str("DEFAULT_LANGUAGE", "en-IN") === "hi-IN" ? "hi-IN" : "en-IN") as Language,

@@ -41,6 +41,8 @@ docker run -d --restart unless-stopped --env-file .env -p 127.0.0.1:3000:3000 -v
 
 Put an https proxy such as Caddy in front, and set `PUBLIC_URL` to the public address, for example `https://calls.example.com`. It must match exactly, because webhook signatures are computed from it. With `--env-file`, write values without quotes.
 
+**Or on Render:** in the Render dashboard choose **New > Blueprint** and pick this repository. `render.yaml` sets up a paid always-on service in Singapore with a disk for the database, and asks for your keys. `PUBLIC_URL` is filled in from the service's address; set it only for a custom domain. Updates are deployed by hand, so that a push never cuts off a call.
+
 ## 3. Connect a phone number (Plivo)
 
 1. Create a Plivo account in the **India data region** (it cannot be changed later), complete KYC, and rent an Indian number with voice.
