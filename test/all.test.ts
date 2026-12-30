@@ -9,7 +9,7 @@ Object.assign(process.env, {
   OWNER_NAME: "Asha", OWNER_PHONE: "9800000001", TIMEZONE: "Asia/Kolkata", DASHBOARD_PASSWORD: "test-password-1",
   PUBLIC_URL: "https://calls.example.com", PLIVO_AUTH_ID: "MAID", PLIVO_AUTH_TOKEN: "secret", PLIVO_NUMBER: "912200000000",
   DATA_DIR: mkdtempSync(join(tmpdir(), "callai-")), CLAUDE_MODEL: "claude-opus-5-6", DEFAULT_LANGUAGE: "en-IN",
-  TELEGRAM_BOT_TOKEN: "", CALL_FROM_HOUR: "9", CALL_UNTIL_HOUR: "21", MAX_ATTEMPTS: "3", RETRY_MINUTES: "15",
+  TELEGRAM_BOT_TOKEN: "", SARVAM_API_KEY: "", SARVAM_URL: "", CALL_FROM_HOUR: "9", CALL_UNTIL_HOUR: "21", MAX_ATTEMPTS: "3", RETRY_MINUTES: "15",
 });
 const { server, phoneRoute } = await import("../src/server.ts");
 const { setModel } = await import("../src/claude.ts");
@@ -17,8 +17,11 @@ const { finishCall } = await import("../src/calls.ts");
 const { tick } = await import("../src/scheduler.ts");
 const { fromLocal, toLocal, nextOccurrence, nextAllowed } = await import("../src/time.ts");
 const { normalizePhone } = await import("../src/phone.ts");
-const { signatureFor, dialOwner, listen } = await import("../src/plivo.ts");
+const { signatureFor, dialOwner, listen, listenByStream } = await import("../src/plivo.ts");
 const db = await import("../src/db.ts");
+const { config } = await import("../src/config.ts");
+const { checkSarvam, toPcm } = await import("../src/ears.ts");
+const { WebSocket, WebSocketServer } = await import("ws");
 const plivo = createRequire(import.meta.url)("plivo");
 
 // ---- a scripted model ----
@@ -88,6 +91,7 @@ test("XML uses only attributes Plivo's library knows", () => {
   check(listen("a", "Hi <b> & bye", "en-IN"), "GetInput", (a) => r.addGetInput(a));
   check(listen("a", "Hi", "en-IN"), "Speak", (a) => r.addSpeak("Hi", a));
   check(dialOwner("a"), "Dial", (a) => r.addDial(a));
+  check(listenByStream("a", "Hi", "hi-IN", "/x"), "Stream", (a) => r.addStream("wss://x", a));
   const xml = listen("a", "Hi <b> & bye", "en-IN");
   assert.match(xml, /Hi &lt;b&gt; &amp; bye<\/Speak><GetInput /);
   assert.match(xml, /speechModel="default" hints="Asha" speechEndTimeout="2"/);
@@ -242,6 +246,48 @@ test("no answer: retries, gives up after three, and a repeat moves to its next d
   const once = addTask(); db.run("UPDATE tasks SET attempts = 2 WHERE id = ?", once);
   await tick(async () => { throw new Error("Plivo refused"); }, NOON);
   assert.equal(db.getTask(once)!.status, "failed");
+});
+
+test("Sarvam listening: hears a reply, reports silence, falls back when it fails", async () => {
+  assert.deepEqual([0xff, 0x7f, 0x00, 0x80].map((b) => toPcm(Buffer.from([b])).readInt16LE()), [0, 0, -32124, 32124]);
+  type Mode = "speak" | "error";
+  let mode: Mode = "speak", asked = "", key: unknown, first: any;
+  const fake = new WebSocketServer({ port: 0 });
+  fake.on("connection", (ws, req) => {
+    asked = req.url!; key = req.headers["api-subscription-key"]; first = undefined;
+    const say = (type: string, data: object) => ws.send(JSON.stringify({ type, data }));
+    ws.on("message", (m) => {
+      if (first) return;
+      first = JSON.parse(String(m));
+      if (mode === "error") return say("error", { error: "no credits", code: "x" });
+      say("events", { signal_type: "START_SPEECH" }); say("events", { signal_type: "END_SPEECH" }); say("data", { transcript: "हाँ" });
+      say("events", { signal_type: "START_SPEECH" }); say("events", { signal_type: "END_SPEECH" }); say("data", { transcript: "कल bhej dunga" });
+    });
+  });
+  await new Promise((ok) => fake.once("listening", ok));
+  Object.assign(config.sarvam, { key: "k", url: `ws://localhost:${(fake.address() as any).port}` });
+  try {
+    const { out, id } = await phoneRoute("inbound", undefined, { From: "919811111111", CallUUID: `u${++n}` }).then((out) => ({ out, id: /heard\/(\w+)/.exec(out)![1] }));
+    const address = /<Stream [^>]*keepCallAlive="true"[^>]*>wss:\/\/calls\.example\.com(\/plivo\/stream\/[^<]+)<\/Stream><Redirect/.exec(out)![1];
+    const stream = async (path: string, audio = true) => {
+      const ws = new WebSocket(base.replace("http", "ws") + path);
+      ws.on("open", () => { ws.send(JSON.stringify({ event: "start" })); if (audio) ws.send(JSON.stringify({ event: "media", media: { payload: Buffer.alloc(1600, 0xff).toString("base64") } })); });
+      return new Promise<string>((ok) => { ws.on("close", () => ok("closed")); ws.on("error", (e) => ok(e.message)); });
+    };
+    assert.match(await stream(address.slice(0, -1) + "x"), /403/);
+    script = [{ text: "Noted, tomorrow." }];
+    assert.equal(await stream(address), "closed");
+    assert.match(asked, /language-code=unknown.*sample_rate=8000/); assert.equal(key, "k");
+    assert.deepEqual([first.audio.sample_rate, Buffer.from(first.audio.data, "base64").length], [8000, 3200]);
+    assert.match(await phoneRoute("heard", id, {}), /Noted, tomorrow.*<Stream/);
+    assert.equal(sent.at(-1).messages.at(-1).content.at(-1).text, "हाँ कल bhej dunga");
+
+    mode = "error";
+    assert.equal(await stream(address), "closed");
+    const back = await phoneRoute("heard", id, {});
+    assert.match(back, /could not hear you.*<GetInput/); assert.doesNotMatch(back, /<Stream/);
+    assert.match(await checkSarvam(), /NOT working \(no credits/);
+  } finally { config.sarvam.key = ""; fake.close(); for (const c of fake.clients) c.terminate(); }
 });
 
 test("a large team is called three at a time", async () => {

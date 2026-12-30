@@ -34,6 +34,8 @@ export const config = {
     endSeconds: str("SPEECH_END_SECONDS", "2") === "auto" ? "auto" : String(int("SPEECH_END_SECONDS", 2, 2, 10)),
     interruptible: str("INTERRUPTIBLE", "no") === "yes",
   },
+  /** Optional: listens in Hindi and English far better than Plivo does. */
+  sarvam: { key: str("SARVAM_API_KEY"), model: str("SARVAM_MODEL", "saaras:v4"), url: str("SARVAM_URL", "wss://api.sarvam.ai") },
   callFrom: int("CALL_FROM_HOUR", 9, 0, 23),
   callUntil: int("CALL_UNTIL_HOUR", 21, 1, 24),
   maxAttempts: int("MAX_ATTEMPTS", 3, 1, 10),

@@ -33,6 +33,12 @@ export function listen(callId: string, text: string, lang: Language, retry = fal
     redirect(`/plivo/silence/${callId}`);
 }
 
+/** Speak, then stream the reply to us. The redirect runs once we close the stream. */
+export const listenByStream = (callId: string, text: string, lang: Language, path: string) =>
+  speak(text, lang) +
+  `<Stream bidirectional="false" audioTrack="inbound" keepCallAlive="true" streamTimeout="90" contentType="audio/x-mulaw;rate=8000">${esc(url(path).replace(/^http/, "ws"))}</Stream>` +
+  redirect(`/plivo/heard/${callId}`);
+
 /**
  * The owner must press 1 to accept. That stops their voicemail from swallowing the caller,
  * and lets them hear who is calling first. confirmSound returns the whisper.

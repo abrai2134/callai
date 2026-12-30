@@ -85,7 +85,7 @@ caller ─ Plivo ─ webhook ─ server.ts ─ calls.ts ─ assistant.ts ─ Cla
                           dashboard    SQLite ─ scheduler.ts ─ Plivo ─ your team
 ```
 
-Plivo turns speech into text and reads replies aloud. The rules on when a transfer is allowed, when calls may be placed and how often they are retried are enforced in code, not left to the model.
+Plivo turns speech into text and reads replies aloud. With `SARVAM_API_KEY` set, [Sarvam](https://www.sarvam.ai) does the listening instead, which suits Hindi and mixed Hindi and English: Plivo streams the person's audio to this server, which passes it on to Sarvam. If Sarvam fails during a call, Plivo's recogniser takes over. The log says at start-up whether Sarvam accepted the key. The rules on when a transfer is allowed, when calls may be placed and how often they are retried are enforced in code, not left to the model.
 
 ```bash
 npm test

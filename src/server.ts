@@ -7,8 +7,9 @@ import { afterTransfer, draftCalls, phrases, type Step } from "./assistant.ts";
 import { connect, createCall, currentTurn, delivered, finishCall, guess, hear, prepare, silence, takeGuess } from "./calls.ts";
 import { config, phoneReady } from "./config.ts";
 import { all, contactByPhone, get, getCall, getSettings, run, setSetting, type CallRow, type Contact, type Line } from "./db.ts";
+import { checkSarvam, earsWork, forget, streamPath, takeResult, upgrade } from "./ears.ts";
 import { normalizePhone } from "./phone.ts";
-import { dialOwner, hangup, listen, redirect, speak, url, validSignature, xml } from "./plivo.ts";
+import { dialOwner, hangup, listen, listenByStream, redirect, speak, url, validSignature, xml } from "./plivo.ts";
 import { startScheduler } from "./scheduler.ts";
 import { fromLocal, REPEATS, withinHours } from "./time.ts";
 
@@ -35,11 +36,16 @@ const within = <T>(job: Promise<T>, ms: number): Promise<T | null> => {
 
 // ---------- Phone line ----------
 
+const ask = (id: string, text: string, retry = false) => {
+  const { language } = getCall(id)!;
+  return xml(earsWork(id) ? listenByStream(id, text, language, streamPath(id)) : listen(id, text, language, retry));
+};
+
 function render(id: string, step: Step): string {
   const { language, silences } = getCall(id)!;
   if (step.next === "listen") {
     takeGuess(id); // belongs to what was said before
-    return xml(listen(id, step.say, language, silences % 2 === 1));
+    return ask(id, step.say, silences % 2 === 1);
   }
   if (step.next === "transfer") return xml(speak(step.say, language), dialOwner(id));
   return xml(speak(step.say, language), hangup());
@@ -48,7 +54,7 @@ function render(id: string, step: Step): string {
 /** Replies when the turn is ready. Otherwise a quick "okay" so the line never seems dead, then "one moment", then silence. */
 async function waitForTurn(id: string, stage: "turn" | "wait" | "longer"): Promise<string> {
   const job = currentTurn(id);
-  if (!job) return xml(listen(id, "", getCall(id)!.language));
+  if (!job) return ask(id, "");
   const step = await within(job, { turn: 600, wait: 4000, longer: 8000 }[stage]);
   if (!step) {
     const { language } = getCall(id)!;
@@ -67,11 +73,12 @@ export async function phoneRoute(action: string, id: string | undefined, body: R
     if (contactByPhone(from)?.kind === "blocked") return xml(hangup("rejected"));
     const call = get<CallRow>("SELECT * FROM calls WHERE uuid = ?", body.CallUUID ?? "")
       ?? createCall({ direction: "inbound", phone: from, uuid: body.CallUUID || undefined });
-    return xml(listen(call.id, connect(call.id), call.language));
+    return ask(call.id, connect(call.id));
   }
   if (action === "hangup") {
     // Incoming calls share one hang-up address, so they are found by Plivo's id.
     const call = id ? getCall(id) : get<CallRow>("SELECT * FROM calls WHERE uuid = ?", body.CallUUID ?? "");
+    if (call) forget(call.id);
     if (call) finishCall(call.id, body.HangupCauseName || body.HangupCause || body.CallStatus || "").catch((e) => console.error("finish:", e));
     return xml();
   }
@@ -86,12 +93,17 @@ export async function phoneRoute(action: string, id: string | undefined, body: R
   }
   if (call.status === "ended") return xml(hangup());
   switch (action) {
-    case "answered": return xml(listen(call.id, connect(call.id), call.language));
+    case "answered": return ask(call.id, connect(call.id));
     case "turn": {
       const heard = (body.Speech ?? "").trim().slice(0, 4000) || (currentTurn(call.id) ? "" : takeGuess(call.id));
       if (!heard && !currentTurn(call.id)) return render(call.id, silence(call.id));
       void hear(call.id, heard);
       return waitForTurn(call.id, "turn");
+    }
+    case "heard": {
+      const result = takeResult(call.id);
+      if (currentTurn(call.id)) return waitForTurn(call.id, "turn");
+      return result === "failed" ? ask(call.id, phrases(call.language).unheard) : render(call.id, silence(call.id));
     }
     case "wait": case "longer": return waitForTurn(call.id, action);
     case "silence": {
@@ -285,6 +297,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
 }
 
 export const server = createServer((req, res) => void handle(req, res));
+server.on("upgrade", upgrade);
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   if (config.password.length < 10) {
@@ -295,6 +308,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
     console.log(`Dashboard: ${config.publicUrl}`);
     console.log(phoneReady() ? `Phone line: +${config.plivo.number}` : "Phone line: not set up, simulator only");
   });
+  if (config.sarvam.key) void checkSarvam().then((r) => console.log(`Hindi speech service: ${r}`));
   startScheduler();
   for (const signal of ["SIGTERM", "SIGINT"] as const) process.on(signal, () => process.exit(0));
 }
