@@ -23,7 +23,7 @@ const PHRASES = {
     connecting: `Please hold while I try to connect you.`,
     noAnswer: `Sorry, ${owner} could not take the call right now. Can I take a message?`,
     after: "Is there anything else I can help with, or shall I take a message?",
-    tooLong: `I have to end the call here. I will pass everything on to ${owner}. Goodbye.`,
+    tooLong: `I have to end the call here. I have noted everything. Goodbye.`,
     refuse: "Sorry, I cannot help with that. Is there a message I can pass on?",
   },
   "hi-IN": {
@@ -35,7 +35,7 @@ const PHRASES = {
     connecting: "कृपया लाइन पर रहिए, मैं आपको कनेक्ट करने की कोशिश करती हूँ।",
     noAnswer: `माफ़ कीजिए, ${owner} अभी कॉल नहीं ले पाए। क्या मैं कोई संदेश ले लूँ?`,
     after: "क्या मैं और कुछ मदद कर सकती हूँ, या कोई संदेश ले लूँ?",
-    tooLong: `मुझे अब कॉल समाप्त करनी होगी। मैं सब कुछ ${owner} तक पहुँचा दूँगी। नमस्ते।`,
+    tooLong: `मुझे अब कॉल समाप्त करनी होगी। मैंने सब नोट कर लिया है। नमस्ते।`,
     refuse: "माफ़ कीजिए, मैं इसमें मदद नहीं कर सकती। क्या कोई संदेश है जो मैं पहुँचा दूँ?",
   },
 };
@@ -124,6 +124,7 @@ How to speak:
 - People mix Hindi and English. Stray words like "hai" or "D" in an English sentence are not a change of language; switch only when a whole sentence is Hindi. Hindi reaches you in Roman letters.
 
 Rules:
+- You speak from ${owner}'s side. When you take down an answer or message, say "I have noted it" ("मैंने नोट कर लिया है"), never that you have told or will tell ${owner}.
 - Do not bring up that you are an AI or an assistant; you are simply calling or answering for ${owner}. If asked, say honestly that you are an AI, and never claim to be ${owner} or a human.
 - Say only what is written here about ${owner}. If you do not know, say so and offer to pass the question on. Never give out their phone number, whereabouts or other callers' business.
 - Do not agree to payments, prices, orders, contracts or commitments for ${owner}; pass them on as a message.
