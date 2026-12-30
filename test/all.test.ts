@@ -244,6 +244,17 @@ test("no answer: retries, gives up after three, and a repeat moves to its next d
   assert.equal(db.getTask(once)!.status, "failed");
 });
 
+test("a large team is called three at a time", async () => {
+  mock.timers.enable({ apis: ["Date"], now: NOON });
+  for (let i = 0; i < 5; i++) addTask();
+  const ids: string[] = [], dial = async (_: string, id: string) => { ids.push(id); };
+  await tick(dial, NOON); await tick(dial, NOON);
+  assert.equal(ids.length, 3);
+  await finishCall(ids[0]);
+  await tick(dial, NOON);
+  assert.equal(ids.length, 4);
+});
+
 test("does not call outside allowed hours", async () => {
   const late = fromLocal("2030-01-07T22:00")!, task = addTask("none", late); let calls = 0;
   await tick(async () => { calls++; }, late);

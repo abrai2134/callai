@@ -1,8 +1,11 @@
 import { finishCall, placeTask, prepare, settleTask } from "./calls.ts";
 import { phoneReady } from "./config.ts";
-import { all, contactByPhone, getTask, run, type CallRow, type Task } from "./db.ts";
+import { all, contactByPhone, get, getTask, run, type CallRow, type Task } from "./db.ts";
 import { placeCall } from "./plivo.ts";
 import { nextAllowed, withinHours } from "./time.ts";
+
+// Plivo allows 5 calls at once on Individual KYC. The rest wait their turn, which leaves room for incoming calls and transfers.
+const MAX_AT_ONCE = 3;
 
 type Dial = (to: string, callId: string) => Promise<void>;
 
@@ -14,7 +17,8 @@ export async function tick(dial: Dial = placeCall, now = Date.now()): Promise<vo
   for (const t of all<Task>("SELECT * FROM tasks WHERE status = 'calling' AND claimed_at < ?", now - 30 * 60_000))
     settleTask(t.id, false, "The call was interrupted.");
 
-  for (const due of all<Task>("SELECT * FROM tasks WHERE status = 'scheduled' AND next_at <= ? ORDER BY next_at LIMIT 5", now)) {
+  const busy = get<{ n: number }>("SELECT count(*) AS n FROM calls WHERE status != 'ended' AND simulated = 0")!.n;
+  for (const due of all<Task>("SELECT * FROM tasks WHERE status = 'scheduled' AND next_at <= ? ORDER BY next_at LIMIT ?", now, Math.max(0, MAX_AT_ONCE - busy))) {
     if (!withinHours(now)) {
       run("UPDATE tasks SET next_at = ? WHERE id = ? AND status = 'scheduled'", nextAllowed(now), due.id);
       continue;

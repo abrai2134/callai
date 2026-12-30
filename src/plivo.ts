@@ -20,8 +20,8 @@ const hints = () =>
 /**
  * Speak, then listen; silence falls through to the redirect. When interruptible, the prompt goes inside
  * GetInput and speaking over it stops it. Otherwise listening starts only once the prompt has finished.
- * Always listens in en-IN: on real calls it understood Hindi too, while every hi-IN GetInput ended the call
- * (Plivo reported "Invalid Answer XML").
+ * Always listens in en-IN: on real calls it understood Hindi too, while hi-IN is not supported by
+ * GetInput and ends the call (confirmed by Plivo support).
  */
 export function listen(callId: string, text: string, lang: Language, retry = false): string {
   const { model, endSeconds, interruptible } = config.speech;
