@@ -4,7 +4,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { pathToFileURL } from "node:url";
 import { z } from "zod";
 import { afterTransfer, draftCalls, phrases, type Step } from "./assistant.ts";
-import { connect, createCall, currentTurn, delivered, finishCall, hear, prepare, silence } from "./calls.ts";
+import { connect, createCall, currentTurn, delivered, finishCall, guess, hear, prepare, silence, takeGuess } from "./calls.ts";
 import { config, phoneReady } from "./config.ts";
 import { all, contactByPhone, get, getCall, getSettings, run, setSetting, type CallRow, type Contact, type Line } from "./db.ts";
 import { normalizePhone } from "./phone.ts";
@@ -36,8 +36,11 @@ const within = <T>(job: Promise<T>, ms: number): Promise<T | null> => {
 // ---------- Phone line ----------
 
 function render(id: string, step: Step): string {
-  const { language } = getCall(id)!;
-  if (step.next === "listen") return xml(listen(id, step.say, language));
+  const { language, silences } = getCall(id)!;
+  if (step.next === "listen") {
+    takeGuess(id); // belongs to what was said before
+    return xml(listen(id, step.say, language, silences % 2 === 1));
+  }
   if (step.next === "transfer") return xml(speak(step.say, language), dialOwner(id));
   return xml(speak(step.say, language), hangup());
 }
@@ -77,17 +80,26 @@ export async function phoneRoute(action: string, id: string | undefined, body: R
   if (action === "whisper") {
     return xml(speak(`Call from ${call.transfer_reason || call.name}. Press 1 to accept, or hang up to let me take a message.`, "en-IN"));
   }
+  if (action === "interim") {
+    guess(call.id, `${body.StableSpeech ?? ""} ${body.UnstableSpeech ?? ""}`.trim().slice(0, 4000));
+    return xml();
+  }
   if (call.status === "ended") return xml(hangup());
   switch (action) {
     case "answered": return xml(listen(call.id, connect(call.id), call.language));
     case "turn": {
-      const heard = (body.Speech ?? "").trim().slice(0, 4000);
+      const heard = (body.Speech ?? "").trim().slice(0, 4000) || (currentTurn(call.id) ? "" : takeGuess(call.id));
       if (!heard && !currentTurn(call.id)) return render(call.id, silence(call.id));
       void hear(call.id, heard);
       return waitForTurn(call.id, "turn");
     }
     case "wait": case "longer": return waitForTurn(call.id, action);
-    case "silence": return render(call.id, silence(call.id));
+    case "silence": {
+      const heard = takeGuess(call.id);
+      if (!heard) return render(call.id, silence(call.id));
+      void hear(call.id, heard);
+      return waitForTurn(call.id, "turn");
+    }
     case "dialed": return render(call.id, afterTransfer(call.id, body.DialStatus === "completed"));
     default: return fail(404, "Not found");
   }
@@ -231,7 +243,10 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     if (path.startsWith("/plivo/") && method === "POST") {
       const body = Object.fromEntries(new URLSearchParams(await readBody(req)));
       const h = (n: string) => String(req.headers[n] ?? "");
-      if (!validSignature(url(req.url ?? ""), body, h("x-plivo-signature-v3-nonce"), h("x-plivo-signature-v3"))) return json(403, { error: "Bad signature" });
+      if (!validSignature(url(req.url ?? ""), body, h("x-plivo-signature-v3-nonce"), h("x-plivo-signature-v3"))) {
+        console.error(`Refused ${path.split("/").slice(0, 3).join("/")}: bad signature`);
+        return json(403, { error: "Bad signature" });
+      }
       const [, , action, id] = path.split("/");
       const out = await phoneRoute(action, id, body);
       res.writeHead(200, { "content-type": "application/xml; charset=utf-8" });

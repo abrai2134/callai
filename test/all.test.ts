@@ -99,7 +99,7 @@ test("webhooks need a valid signature", async () => {
   assert.equal((await post("forged")).status, 403);
   const ok = await post(signatureFor("https://calls.example.com" + path, body, "9", "secret"));
   assert.equal(ok.status, 200);
-  assert.match(await ok.text(), /Asha's AI assistant/);
+  assert.match(await ok.text(), /you have reached Asha/);
 });
 
 test("answers, takes a message, says goodbye, writes notes", async () => {
@@ -194,13 +194,37 @@ test("scheduled call: placed once, answered, reported", async () => {
   script = [{ json: { question: "Is dispatch done?" } }];
   await tick(dial, NOON - 1000); assert.equal(dialled.length, 0);
   await tick(dial, NOON); await tick(dial, NOON); assert.equal(dialled.length, 1);
-  assert.match(await phoneRoute("answered", dialled[0], {}), />I am calling from Asha\. Is dispatch done\?<\/Speak><GetInput/);
+  assert.match(await phoneRoute("answered", dialled[0], {}), />Hello, I am calling from Asha\. I have a message for Ravi\. Is dispatch done\?<\/Speak><GetInput/);
   script = [{ tool: ["end_call", { say: "Thanks." }] }, done];
   await phoneRoute("turn", dialled[0], { Speech: "Dispatch is done" });
   assert.match(sent[1].system, /<purpose>Ask status<\/purpose>/);
   await finishCall(dialled[0]);
   assert.equal(db.getTask(task)!.status, "done");
   assert.equal(db.getTask(task)!.report, "Dispatch is done.");
+});
+
+test("outgoing call: unfinished speech is used, silence repeats the message, no redial once heard", async () => {
+  mock.timers.enable({ apis: ["Date"], now: NOON });
+  const task = addTask(); let id = "";
+  script = [{ json: { question: "Please send all pending bills for unit 814." } }];
+  await tick(async (_, c) => { id = c; }, NOON);
+  assert.match(await phoneRoute("answered", id, {}), /interimSpeechResultsCallback="https:\/\/calls\.example\.com\/plivo\/interim\//);
+  const again = await phoneRoute("silence", id, {});
+  assert.match(again, />Sorry, I could not hear you\. I have a message for Ravi\. Please send all/);
+  assert.match(again, /speechModel="command_and_search"/);
+  mock.timers.setTime(NOON + 30_000);
+  await finishCall(id);
+  assert.match(db.getTask(task)!.report, /no reply was heard/);
+  assert.equal(db.getTask(task)!.status, "done");
+
+  addTask(); script = [{ json: { question: "Is it done?" } }];
+  await tick(async (_, c) => { id = c; }, NOON);
+  await phoneRoute("answered", id, {});
+  await phoneRoute("interim", id, { StableSpeech: "yes", UnstableSpeech: "it is done" });
+  script = [{ text: "Thank you, noted." }];
+  assert.match(await phoneRoute("silence", id, {}), /Thank you, noted/);
+  assert.equal(sent.at(-1).messages.at(-1).content.at(-1).text, "yes it is done");
+  assert.match(await phoneRoute("silence", id, {}), /could not hear you\. Thank you, noted/);
 });
 
 test("no answer: retries, gives up after three, and a repeat moves to its next day", async () => {
@@ -231,7 +255,7 @@ test("the person asks to be called later", async () => {
   const task = addTask(); let id = "";
   await tick(async (_, c) => { id = c; }, NOON);
   // No model reply was scripted, so the plain opening is used.
-  assert.match(await phoneRoute("answered", id, {}), />I am calling from Asha\. I need a quick update from you\.</);
+  assert.match(await phoneRoute("answered", id, {}), />Hello, I am calling from Asha\. I need a quick update from you\.</);
   sent = [];
   const later = toLocal(Date.now() + 3 * 86_400_000).slice(0, 10);
   script = [

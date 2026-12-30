@@ -48,6 +48,11 @@ export function hear(id: string, text: string): Promise<Step> {
   return job;
 }
 export const currentTurn = (id: string) => turns.get(id);
+
+// Plivo sometimes hears words but never sends them as a finished reply. Its running guesses are kept here as a fallback.
+const guesses = new Map<string, string>();
+export const guess = (id: string, text: string) => { if (text) guesses.set(id, text); };
+export const takeGuess = (id: string) => { const g = guesses.get(id) ?? ""; guesses.delete(id); return g; };
 export const delivered = (id: string) => { turns.delete(id); };
 
 export function silence(id: string): Step {
@@ -55,7 +60,11 @@ export function silence(id: string): Step {
   const silences = call.silences + 1;
   patchCall(id, { silences });
   const p = phrases(call.language);
-  const step: Step = silences >= 3 ? { say: p.bye, next: "hangup" } : { say: p.there, next: "listen" };
+  // On our own calls, the first time say the last thing again: they may have missed it.
+  const last = (JSON.parse(call.transcript) as Line[]).findLast((l) => l.who === "assistant")?.text.replace(p.outbound, "").trim();
+  const again = call.direction === "outbound" && silences === 1 && last ? `${p.unheard} ${last}` : p.there;
+  const step: Step = silences >= 3 ? { say: p.bye, next: "hangup" } : { say: again, next: "listen" };
+  addLine(id, "event", "No speech was recognised");
   addLine(id, "assistant", step.say);
   return step;
 }
@@ -67,11 +76,18 @@ export async function finishCall(id: string, reason = ""): Promise<void> {
   if (!run("UPDATE calls SET status = 'ended', ended_at = ? WHERE id = ? AND status != 'ended'", Date.now(), id).changes) return;
   await turns.get(id)?.catch(() => {});
   turns.delete(id);
+  guesses.delete(id);
 
   const call = getCall(id)!;
   const spoke = (JSON.parse(call.transcript) as Line[]).some((l) => l.who === "caller");
   let outcome = "not_reached";
   let summary = call.direction === "inbound" ? "The caller hung up without speaking." : `No answer from ${call.name}.${reason ? ` (${reason})` : ""}`;
+  // Answered and long enough to have heard us: report it, and do not ring them again with the same message.
+  const played = call.direction === "outbound" && before.status === "active" && Date.now() - call.started_at > 8000;
+  if (!spoke && played) {
+    outcome = "partial";
+    summary = `${call.name} answered, but no reply was heard. They probably heard the message; please check with them.`;
+  }
   if (spoke) {
     try {
       ({ outcome, summary } = await summarize(call));

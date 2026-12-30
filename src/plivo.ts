@@ -23,11 +23,13 @@ const hints = () =>
  * Always listens in en-IN: on real calls it understood Hindi too, while every hi-IN GetInput ended the call
  * (Plivo reported "Invalid Answer XML").
  */
-export function listen(callId: string, text: string, lang: Language): string {
+export function listen(callId: string, text: string, lang: Language, retry = false): string {
   const { model, endSeconds, interruptible } = config.speech;
+  // Nothing was recognised last time: let the other model try. command_and_search is meant for short replies.
+  const useModel = !retry ? model : model === "command_and_search" ? "default" : "command_and_search";
   const prompt = speak(text, lang);
   return (interruptible ? "" : prompt) +
-    `<GetInput action="${esc(url(`/plivo/turn/${callId}`))}" method="POST" inputType="speech" language="en-IN" speechModel="${esc(model)}" hints="${esc(hints())}" speechEndTimeout="${endSeconds}" executionTimeout="20" redirect="true">${interruptible ? prompt : ""}</GetInput>` +
+    `<GetInput action="${esc(url(`/plivo/turn/${callId}`))}" method="POST" inputType="speech" language="en-IN" speechModel="${esc(useModel)}" hints="${esc(hints())}" speechEndTimeout="${endSeconds}" executionTimeout="10" interimSpeechResultsCallback="${esc(url(`/plivo/interim/${callId}`))}" interimSpeechResultsCallbackMethod="POST" redirect="true">${interruptible ? prompt : ""}</GetInput>` +
     redirect(`/plivo/silence/${callId}`);
 }
 

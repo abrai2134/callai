@@ -94,5 +94,5 @@ npm test
 ## Known limits
 
 - The assistant listens, thinks, then speaks, so there is a short pause before each reply. It says "Okay" while it thinks, and "One moment, please" if a reply takes several seconds.
-- Outgoing calls open with "I am calling from OWNER_NAME" and the question, without saying it is an AI or checking who answered. It says it is an AI if asked. Check your disclosure duties before calling people outside your team.
+- Outgoing calls open with "Hello, I am calling from OWNER_NAME. I have a message for NAME." and the message, without checking who answered. Neither direction mentions an AI in its opening. It says it is an AI if asked. Check your disclosure duties before calling people outside your team.
 - After a transferred call ends, a caller who stays on the line is asked if they need anything else.
