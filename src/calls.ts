@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { greetingFor, phrases, respond, summarize, type Step } from "./assistant.ts";
+import { greetingFor, openingFor, phrases, respond, summarize, type Step } from "./assistant.ts";
 import { config, type Language } from "./config.ts";
 import { addLine, contactByPhone, getCall, getTask, patchCall, run, type CallRow, type Line, type Task } from "./db.ts";
 import { notify } from "./notify.ts";
@@ -10,11 +10,22 @@ export function createCall(o: { direction: CallRow["direction"]; phone: string; 
   const id = randomBytes(12).toString("hex");
   const language = o.language ?? contact?.language ?? config.language;
   const name = o.name || contact?.name || (o.phone ? `+${o.phone}` : "Unknown caller");
-  const greeting = greetingFor({ direction: o.direction, name, language });
+  const greeting = greetingFor({ direction: o.direction, language });
   run(`INSERT INTO calls (id, uuid, direction, name, phone, task_id, goal, language, simulated, status, started_at, greeting)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'ringing', ?, ?)`,
     id, o.uuid ?? null, o.direction, name, o.phone, o.taskId ?? null, o.goal ?? "", language, o.simulated ? 1 : 0, Date.now(), greeting);
   return getCall(id)!;
+}
+
+/** Writes the opening of an outgoing call. Without one in good time, the call keeps its plain greeting. */
+export async function prepare(id: string): Promise<void> {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    const late = new Promise<never>((_, no) => { timer = setTimeout(() => no(new Error("timed out")), 12_000); });
+    patchCall(id, { greeting: await Promise.race([openingFor(getCall(id)!), late]) });
+  } catch (err) {
+    console.error(`[call ${id}] opening failed:`, err instanceof Error ? err.message : err);
+  } finally { clearTimeout(timer); }
 }
 
 /** The other side picked up (or we did). Returns the opening line. Safe to call twice. */

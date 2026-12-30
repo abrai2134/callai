@@ -1,4 +1,4 @@
-import { finishCall, placeTask, settleTask } from "./calls.ts";
+import { finishCall, placeTask, prepare, settleTask } from "./calls.ts";
 import { phoneReady } from "./config.ts";
 import { all, contactByPhone, getTask, run, type CallRow, type Task } from "./db.ts";
 import { placeCall } from "./plivo.ts";
@@ -26,6 +26,7 @@ export async function tick(dial: Dial = placeCall, now = Date.now()): Promise<vo
       continue;
     }
     const call = placeTask(getTask(due.id)!);
+    await prepare(call.id);
     try {
       await dial(due.phone, call.id);
     } catch (err) {

@@ -16,7 +16,7 @@ const owner = config.ownerName;
 const PHRASES = {
   "en-IN": {
     inbound: `Hello, this is ${owner}'s AI assistant. May I know who is calling, and what it is about?`,
-    outbound: (n: string) => `Hello, am I speaking with ${n}? This is ${owner}'s AI assistant, calling on their behalf.`,
+    outbound: `I am calling from ${owner}.`, ask: "I need a quick update from you.", ack: "Okay.",
     wait: "One moment, please.", there: "Hello, are you there?", bye: "Thank you. Goodbye.",
     repeat: "Sorry, I missed that. Could you say it again?", trouble: `Sorry, I am having trouble right now. Please try again later. Goodbye.`,
     connecting: `Please hold while I try to connect you.`,
@@ -27,7 +27,7 @@ const PHRASES = {
   },
   "hi-IN": {
     inbound: `नमस्ते, मैं ${owner} की एआई असिस्टेंट बोल रही हूँ। आप कौन बोल रहे हैं, और किस बारे में बात करनी है?`,
-    outbound: (n: string) => `नमस्ते, क्या मेरी बात ${n} से हो रही है? मैं ${owner} की एआई असिस्टेंट हूँ, उनकी तरफ़ से कॉल कर रही हूँ।`,
+    outbound: `मैं ${owner} से बोल रही हूँ।`, ask: "आपसे एक जानकारी चाहिए थी।", ack: "जी।",
     wait: "एक मिनट रुकिए।", there: "हैलो, क्या आप सुन रहे हैं?", bye: "धन्यवाद। नमस्ते।",
     repeat: "माफ़ कीजिए, मैं सुन नहीं पाई। क्या आप फिर से बोलेंगे?", trouble: "माफ़ कीजिए, अभी कुछ दिक्कत आ रही है। कृपया बाद में कॉल करें। नमस्ते।",
     connecting: "कृपया लाइन पर रहिए, मैं आपको कनेक्ट करने की कोशिश करती हूँ।",
@@ -38,8 +38,22 @@ const PHRASES = {
   },
 };
 export const phrases = (lang: Language) => PHRASES[lang];
-export const greetingFor = (c: Pick<CallRow, "direction" | "name" | "language">) =>
-  c.direction === "inbound" ? PHRASES[c.language].inbound : PHRASES[c.language].outbound(c.name);
+/** Outgoing calls use this only if openingFor fails. */
+export const greetingFor = (c: Pick<CallRow, "direction" | "language">) => {
+  const p = PHRASES[c.language];
+  return c.direction === "inbound" ? p.inbound : `${p.outbound} ${p.ask}`;
+};
+
+const Opening = z.object({ question: z.string().describe("The one or two short sentences to say") });
+/** The first words of an outgoing call: who is calling, then the question itself. Written before dialling, so nobody waits for it. */
+export async function openingFor(call: CallRow): Promise<string> {
+  const { question } = await extract(Opening,
+    `Write what a caller says to ${call.name} right after "${PHRASES[call.language].outbound}" on a phone call. Go straight to the question or message below. No greeting, no introduction, no asking who is speaking, no thanks. One or two short spoken sentences with only the main question; follow-ups come later in the call. Do not add facts that are not given. ${call.language === "hi-IN" ? "Simple everyday Hindi in Devanagari, feminine forms for the speaker" : "Simple Indian English"}. It is read aloud: no symbols or lists.`,
+    `<purpose>${call.goal}</purpose>`);
+  const text = speakable(question);
+  if (!text) throw new Error("empty opening");
+  return `${PHRASES[call.language].outbound} ${text}`;
+}
 
 const Say = z.string().describe("The one or two sentences to speak to the other person just before this happens, in the language of the call");
 const inputs = {
@@ -86,7 +100,7 @@ export function systemPrompt(call: CallRow): string {
 Transfer when the caller has a real need to speak to ${owner} now, once you know their name and reason. Do not transfer sales calls, surveys, recorded messages or callers who will not say what they want; decline politely and end the call.`
     : `You are calling ${call.name} for ${owner}. The purpose of this call:
 <purpose>${call.goal}</purpose>
-First make sure you have the right person. Get a clear, specific answer; if it is vague, ask one follow-up question (what is done, what is pending, by when, what is blocking). Repeat the key point back briefly, thank them and end the call. If they ask to be called later, use reschedule_call. If they need to speak to ${owner}, transfer. Do not discuss the purpose with someone else who picks up, or with voicemail.`;
+Your opening already said where you are calling from and asked the main question. Do not greet them or ask who is speaking. If they only say hello or did not catch it, ask the question again in a few words. If they say you have the wrong person, apologise and end the call. Get a clear, specific answer; if it is vague, ask one follow-up question (what is done, what is pending, by when, what is blocking). Repeat the key point back briefly, thank them and end the call. If they ask to be called later, use reschedule_call. If they need to speak to ${owner}, transfer. Do not discuss the purpose further with someone else who picks up, or with voicemail.`;
   return `You are the AI phone assistant of ${owner}. You are on a live phone call.
 
 ${job}

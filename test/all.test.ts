@@ -163,10 +163,12 @@ test("breaks forwarding loops, refuses blocked callers, handles silence and hidd
 
 test("fills a slow turn, and a repeated webhook does not run it twice", async () => {
   const { id } = await inbound();
-  script = [{ text: "Here is the answer.", delay: 4500 }];
+  script = [{ text: "Here is the answer.", delay: 5000 }];
   const [a, b] = await Promise.all([phoneRoute("turn", id, { Speech: "hello" }), phoneRoute("turn", id, { Speech: "hello" })]);
-  assert.match(a, /One moment/); assert.match(b, /plivo\/wait/);
-  assert.match(await phoneRoute("wait", id, {}), /Here is the answer/);
+  assert.match(a, /Okay\./); assert.match(b, /plivo\/wait/);
+  const c = await phoneRoute("wait", id, {});
+  assert.match(c, /One moment/); assert.match(c, /plivo\/longer/);
+  assert.match(await phoneRoute("longer", id, {}), /Here is the answer/);
   assert.equal(sent.length, 1);
 });
 
@@ -189,12 +191,13 @@ test("scheduled call: placed once, answered, reported", async () => {
   mock.timers.enable({ apis: ["Date"], now: NOON });
   const task = addTask(); const dialled: string[] = [];
   const dial = async (_: string, id: string) => { dialled.push(id); };
+  script = [{ json: { question: "Is dispatch done?" } }];
   await tick(dial, NOON - 1000); assert.equal(dialled.length, 0);
   await tick(dial, NOON); await tick(dial, NOON); assert.equal(dialled.length, 1);
-  assert.match(await phoneRoute("answered", dialled[0], {}), /am I speaking with Ravi/);
+  assert.match(await phoneRoute("answered", dialled[0], {}), />I am calling from Asha\. Is dispatch done\?<\/Speak><GetInput/);
   script = [{ tool: ["end_call", { say: "Thanks." }] }, done];
   await phoneRoute("turn", dialled[0], { Speech: "Dispatch is done" });
-  assert.match(sent[0].system, /<purpose>Ask status<\/purpose>/);
+  assert.match(sent[1].system, /<purpose>Ask status<\/purpose>/);
   await finishCall(dialled[0]);
   assert.equal(db.getTask(task)!.status, "done");
   assert.equal(db.getTask(task)!.report, "Dispatch is done.");
@@ -227,7 +230,9 @@ test("does not call outside allowed hours", async () => {
 test("the person asks to be called later", async () => {
   const task = addTask(); let id = "";
   await tick(async (_, c) => { id = c; }, NOON);
-  await phoneRoute("answered", id, {});
+  // No model reply was scripted, so the plain opening is used.
+  assert.match(await phoneRoute("answered", id, {}), />I am calling from Asha\. I need a quick update from you\.</);
+  sent = [];
   const later = toLocal(Date.now() + 3 * 86_400_000).slice(0, 10);
   script = [
     { tool: ["reschedule_call", { when: `${later}T23:30` }] }, { tool: ["reschedule_call", { when: `${later}T11:00` }] },

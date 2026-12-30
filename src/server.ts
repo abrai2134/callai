@@ -4,7 +4,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { pathToFileURL } from "node:url";
 import { z } from "zod";
 import { afterTransfer, draftCalls, phrases, type Step } from "./assistant.ts";
-import { connect, createCall, currentTurn, delivered, finishCall, hear, silence } from "./calls.ts";
+import { connect, createCall, currentTurn, delivered, finishCall, hear, prepare, silence } from "./calls.ts";
 import { config, phoneReady } from "./config.ts";
 import { all, contactByPhone, get, getCall, getSettings, run, setSetting, type CallRow, type Contact, type Line } from "./db.ts";
 import { normalizePhone } from "./phone.ts";
@@ -42,12 +42,16 @@ function render(id: string, step: Step): string {
   return xml(speak(step.say, language), hangup());
 }
 
-/** Replies when the turn is ready, or fills the pause and asks Plivo to come back. */
-async function waitForTurn(id: string, first: boolean): Promise<string> {
+/** Replies when the turn is ready. Otherwise a quick "okay" so the line never seems dead, then "one moment", then silence. */
+async function waitForTurn(id: string, stage: "turn" | "wait" | "longer"): Promise<string> {
   const job = currentTurn(id);
   if (!job) return xml(listen(id, "", getCall(id)!.language));
-  const step = await within(job, first ? 4000 : 8000);
-  if (!step) return xml(first ? speak(phrases(getCall(id)!.language).wait, getCall(id)!.language) : "", redirect(`/plivo/wait/${id}`));
+  const step = await within(job, { turn: 600, wait: 4000, longer: 8000 }[stage]);
+  if (!step) {
+    const { language } = getCall(id)!;
+    const filler = { turn: phrases(language).ack, wait: phrases(language).wait, longer: "" }[stage];
+    return xml(speak(filler, language), redirect(`/plivo/${stage === "turn" ? "wait" : "longer"}/${id}`));
+  }
   delivered(id);
   return render(id, step);
 }
@@ -80,9 +84,9 @@ export async function phoneRoute(action: string, id: string | undefined, body: R
       const heard = (body.Speech ?? "").trim().slice(0, 4000);
       if (!heard && !currentTurn(call.id)) return render(call.id, silence(call.id));
       void hear(call.id, heard);
-      return waitForTurn(call.id, true);
+      return waitForTurn(call.id, "turn");
     }
-    case "wait": return waitForTurn(call.id, false);
+    case "wait": case "longer": return waitForTurn(call.id, action);
     case "silence": return render(call.id, silence(call.id));
     case "dialed": return render(call.id, afterTransfer(call.id, body.DialStatus === "completed"));
     default: return fail(404, "Not found");
@@ -193,6 +197,7 @@ async function api(method: string, path: string, body: unknown): Promise<unknown
       const s = SimBody.parse(body);
       if (s.direction === "outbound" && s.goal.length < 3) fail(400, "Say what the call is for");
       const call = createCall({ direction: s.direction, phone: "", name: s.name || (s.direction === "outbound" ? "a colleague" : ""), goal: s.goal, language: s.language, simulated: true });
+      if (call.direction === "outbound") await prepare(call.id);
       return { id: call.id, say: connect(call.id), next: "listen" };
     }
     case "POST sim/:id/say": {
